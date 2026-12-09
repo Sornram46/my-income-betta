@@ -3,6 +3,7 @@ import { jwtVerify } from 'jose'
 import pool from '@/lib/db'
 import { parseIncomeAmount } from '@/lib/income-amount'
 import { isIncomeProductType, maxIncomeQuantity } from '@/lib/income-products'
+import { isIncomeSalesChannel } from '@/lib/income-sales-channel'
 
 const secret = new TextEncoder().encode(process.env.JWT_SECRET )
 
@@ -31,7 +32,14 @@ export async function POST(req: NextRequest) {
 
     console.log('✅ User authenticated:', { userId: user.userId, username: user.username })
 
-    const { date, description, amount: rawAmount, product_type = null, quantity = null } = await req.json()
+    const {
+      date,
+      description,
+      amount: rawAmount,
+      product_type = null,
+      quantity = null,
+      sales_channel = null,
+    } = await req.json()
     const amount = parseIncomeAmount(rawAmount)
     console.log('📝 Received data:', { date, description, amount })
     
@@ -46,6 +54,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'กรุณากรอกจำนวนเงินเป็นจำนวนเต็มบาท' }, { status: 400 })
     }
 
+    if (sales_channel !== null && !isIncomeSalesChannel(sales_channel)) {
+      return NextResponse.json({ error: 'กรุณาเลือกช่องทางขายที่ถูกต้อง' }, { status: 400 })
+    }
+
     if (product_type !== null || quantity !== null) {
       if (!isIncomeProductType(product_type)) {
         return NextResponse.json({ error: 'กรุณาเลือกประเภทสินค้า' }, { status: 400 })
@@ -57,9 +69,9 @@ export async function POST(req: NextRequest) {
     }
 
     const result = await pool.query(
-      `INSERT INTO income (date, description, amount, user_id, product_type, quantity)
-       VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
-      [date, description || '', amount, user.userId, product_type, quantity]
+      `INSERT INTO income (date, description, amount, user_id, product_type, quantity, sales_channel)
+       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
+      [date, description || '', amount, user.userId, product_type, quantity, sales_channel]
     )
     
     console.log('✅ Income inserted:', result.rows[0])

@@ -21,6 +21,7 @@ import { AnimatedNumber, Item, Reveal, Stagger } from '@/components/motion'
 import { Alert, Card, EmptyState, Page, PageHeader, inputCls, labelCls, primaryBtnCls } from '@/components/ui'
 import { parseIncomeAmount } from '@/lib/income-amount'
 import { incomeProductLabels, maxIncomeQuantity, type IncomeProductType } from '@/lib/income-products'
+import { incomeSalesChannelLabels, type IncomeSalesChannel } from '@/lib/income-sales-channel'
 
 // React Aria uses different date segment roles for VoiceOver on iOS.
 const IncomeDatePicker = dynamic(() => import('@/components/IncomeDatePicker').then((module) => module.IncomeDatePicker), {
@@ -43,6 +44,7 @@ type IncomeItem = {
   amount: number | string
   product_type: IncomeProductType | null
   quantity: number | null
+  sales_channel: IncomeSalesChannel | null
 }
 
 type YearlyIncomeItem = {
@@ -61,7 +63,7 @@ function currentDate() {
 }
 
 function createIncomeForm() {
-  return { date: currentDate(), description: '', amount: '', product_type: '', quantity: '' }
+  return { date: currentDate(), description: '', amount: '', product_type: '', quantity: '', sales_channel: '' }
 }
 
 function shiftMonth(monthStr: string, delta: number) {
@@ -164,6 +166,7 @@ export default function IncomePage() {
           ...form,
           product_type: form.product_type || null,
           quantity: form.quantity === '' ? null : Number(form.quantity),
+          sales_channel: form.sales_channel || null,
         }),
       })
       if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`)
@@ -358,7 +361,21 @@ export default function IncomePage() {
                   required={Boolean(form.product_type)}
                 />
               </label>
-              <label className="block sm:col-span-2">
+              <div>
+                <label htmlFor="income-sales-channel" className={labelCls}>ช่องทางขาย</label>
+                <select
+                  id="income-sales-channel"
+                  className={inputCls}
+                  value={form.sales_channel}
+                  onChange={(e) => setForm({ ...form, sales_channel: e.target.value })}
+                >
+                  <option value="">ไม่ระบุช่องทางขาย</option>
+                  {Object.entries(incomeSalesChannelLabels).map(([value, label]) => (
+                    <option key={value} value={value}>{label}</option>
+                  ))}
+                </select>
+              </div>
+              <label className="block">
                 <span className={labelCls}><NoteIcon className="h-4 w-4 text-slate-400" /> รายละเอียด</span>
                 <input
                   type="text"
@@ -593,10 +610,17 @@ export default function IncomePage() {
                   className="flex items-center justify-between gap-4 rounded-2xl bg-slate-50 p-4 transition-colors hover:bg-slate-100"
                 >
                   <div className="min-w-0">
-                    <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-xs text-slate-500 ring-1 ring-slate-200">
-                      <CalendarIcon className="h-3.5 w-3.5" />
-                      {new Date(item.date).toLocaleDateString('th-TH')}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-xs text-slate-500 ring-1 ring-slate-200">
+                        <CalendarIcon className="h-3.5 w-3.5" />
+                        {new Date(item.date).toLocaleDateString('th-TH')}
+                      </span>
+                      {item.sales_channel && (
+                        <span className="rounded-full bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-700">
+                          {incomeSalesChannelLabels[item.sales_channel]}
+                        </span>
+                      )}
+                    </div>
                     <p className="mt-1.5 truncate font-medium text-slate-800">{item.description || 'ไม่มีรายละเอียด'}</p>
                     {item.product_type && item.quantity !== null && (
                       <p className="mt-1 text-sm text-slate-600">
