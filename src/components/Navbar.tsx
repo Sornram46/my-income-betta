@@ -17,7 +17,7 @@ const items: NavItem[] = [
   { href: '/', label: 'หน้าหลัก', icon: HomeIcon },
   { href: '/income', label: 'รายรับ', icon: WalletIcon },
   { href: '/smart-betta', label: 'ฟาร์ม', icon: SproutIcon },
-  { href: 'https://betta-track-front.onrender.com/', label: 'ปลากัด', icon: FishIcon, external: true },
+  { href: 'https://betta-track.vercel.app/', label: 'ปลากัด', icon: FishIcon, external: true },
 ]
 
 export default function Navbar() {

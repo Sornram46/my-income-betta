@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { jwtVerify } from 'jose'
 import pool from '@/lib/db'
+import { parseIncomeAmount } from '@/lib/income-amount'
+import { isIncomeProductType, maxIncomeQuantity } from '@/lib/income-products'
 
-const secret = new TextEncoder().encode(process.env.JWT_SECRET || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiYWRtaW4iOnRydWUsImlhdCI6MTUxNjIzOTAyMn0.KMUFsIDTnFmyG3nMiGM6H9FNFUROf3wh7SmqJp-QV30')
+const secret = new TextEncoder().encode(process.env.JWT_SECRET )
 
 async function getUserFromToken(request: NextRequest) {
   const token = request.cookies.get('auth-token')?.value
@@ -29,20 +31,35 @@ export async function POST(req: NextRequest) {
 
     console.log('✅ User authenticated:', { userId: user.userId, username: user.username })
 
-    const { date, description, amount } = await req.json()
+    const { date, description, amount: rawAmount, product_type = null, quantity = null } = await req.json()
+    const amount = parseIncomeAmount(rawAmount)
     console.log('📝 Received data:', { date, description, amount })
     
-    if (!date || !amount) {
+    if (!date) {
       return NextResponse.json(
-        { error: 'Date and amount are required' },
+        { error: 'Date is required' },
         { status: 400 }
       )
     }
 
-    // INSERT พร้อม user_id (4 parameters)
+    if (amount === null) {
+      return NextResponse.json({ error: 'กรุณากรอกจำนวนเงินเป็นจำนวนเต็มบาท' }, { status: 400 })
+    }
+
+    if (product_type !== null || quantity !== null) {
+      if (!isIncomeProductType(product_type)) {
+        return NextResponse.json({ error: 'กรุณาเลือกประเภทสินค้า' }, { status: 400 })
+      }
+
+      if (typeof quantity !== 'number' || !Number.isInteger(quantity) || quantity < 1 || quantity > maxIncomeQuantity) {
+        return NextResponse.json({ error: 'กรุณาระบุจำนวนชิ้นเป็นจำนวนเต็มที่ถูกต้อง' }, { status: 400 })
+      }
+    }
+
     const result = await pool.query(
-      'INSERT INTO income (date, description, amount, user_id) VALUES ($1, $2, $3, $4) RETURNING *',
-      [date, description || '', parseFloat(amount), user.userId]
+      `INSERT INTO income (date, description, amount, user_id, product_type, quantity)
+       VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
+      [date, description || '', amount, user.userId, product_type, quantity]
     )
     
     console.log('✅ Income inserted:', result.rows[0])

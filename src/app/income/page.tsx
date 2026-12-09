@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
+import dynamic from 'next/dynamic'
 import {
   CalendarIcon,
   ChartIcon,
@@ -18,12 +19,30 @@ import {
 } from '@/components/icons'
 import { AnimatedNumber, Item, Reveal, Stagger } from '@/components/motion'
 import { Alert, Card, EmptyState, Page, PageHeader, inputCls, labelCls, primaryBtnCls } from '@/components/ui'
+import { parseIncomeAmount } from '@/lib/income-amount'
+import { incomeProductLabels, maxIncomeQuantity, type IncomeProductType } from '@/lib/income-products'
+
+// React Aria uses different date segment roles for VoiceOver on iOS.
+const IncomeDatePicker = dynamic(() => import('@/components/IncomeDatePicker').then((module) => module.IncomeDatePicker), {
+  ssr: false,
+  loading: () => (
+    <div aria-busy="true">
+      <span className={labelCls}>วันที่</span>
+      <div className="flex min-h-[50px] items-center justify-between rounded-xl border border-slate-200 bg-white px-4 text-slate-500 shadow-sm">
+        <span>วว / ดด / ปปปป</span>
+        <CalendarIcon className="h-5 w-5" />
+      </div>
+    </div>
+  ),
+})
 
 type IncomeItem = {
   id: number
   date: string
   description: string
   amount: number | string
+  product_type: IncomeProductType | null
+  quantity: number | null
 }
 
 type YearlyIncomeItem = {
@@ -33,10 +52,16 @@ type YearlyIncomeItem = {
 
 const money = (n: number) => n.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
-// เดือนปัจจุบันตามเวลาเครื่อง (ไม่ใช้ toISOString เพราะเป็นเวลา UTC ทำให้เดือนคลาดเคลื่อน)
-function currentMonth() {
+// วันที่ปัจจุบันตามเวลาเครื่อง เพื่อให้ตรงกับวันที่ที่ผู้ใช้เห็นก่อนและหลังเที่ยงคืน
+function currentDate() {
   const now = new Date()
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+  const month = String(now.getMonth() + 1).padStart(2, '0')
+  const day = String(now.getDate()).padStart(2, '0')
+  return `${now.getFullYear()}-${month}-${day}`
+}
+
+function createIncomeForm() {
+  return { date: currentDate(), description: '', amount: '', product_type: '', quantity: '' }
 }
 
 function shiftMonth(monthStr: string, delta: number) {
@@ -67,7 +92,7 @@ function SectionTitle({ icon, title, subtitle }: { icon: ReactNode; title: strin
 }
 
 export default function IncomePage() {
-  const [form, setForm] = useState({ date: '', description: '', amount: '' })
+  const [form, setForm] = useState(createIncomeForm)
   const [data, setData] = useState<IncomeItem[]>([])
   const [yearlyData, setYearlyData] = useState<YearlyIncomeItem[]>([])
   const [error, setError] = useState('')
@@ -76,7 +101,7 @@ export default function IncomePage() {
   const [yearlyError, setYearlyError] = useState('')
 
   // เดือนที่เลือก (YYYY-MM)
-  const [selectedMonth, setSelectedMonth] = useState<string>(currentMonth)
+  const [selectedMonth, setSelectedMonth] = useState(() => currentDate().slice(0, 7))
   const selectedYear = selectedMonth.slice(0, 4)
 
   function setYearOnly(year: string) {
@@ -126,15 +151,23 @@ export default function IncomePage() {
       setError('กรุณากรอกวันที่และจำนวนเงิน')
       return
     }
+    if (parseIncomeAmount(form.amount) === null) {
+      setError('กรุณากรอกจำนวนเงินเป็นจำนวนเต็มบาท')
+      return
+    }
     try {
       setLoading(true)
       const res = await fetch('/api/income', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form),
+        body: JSON.stringify({
+          ...form,
+          product_type: form.product_type || null,
+          quantity: form.quantity === '' ? null : Number(form.quantity),
+        }),
       })
       if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`)
-      setForm({ date: '', description: '', amount: '' })
+      setForm(createIncomeForm())
       setError('')
       await Promise.all([fetchData(selectedMonth), fetchYearlyData(selectedYear)])
     } catch {
@@ -279,27 +312,50 @@ export default function IncomePage() {
             </h2>
             <AnimatePresence>{error && <Alert type="error">{error}</Alert>}</AnimatePresence>
             <form onSubmit={handleSubmit} className="grid gap-4 sm:grid-cols-2">
+              <IncomeDatePicker value={form.date} onChange={(date) => setForm((current) => ({ ...current, date }))} />
               <label className="block">
-                <span className={labelCls}><CalendarIcon className="h-4 w-4 text-slate-400" /> วันที่</span>
+                <span className={labelCls}><CoinIcon className="h-4 w-4 text-slate-400" /> จำนวนเงิน (บาท)</span>
                 <input
-                  type="date"
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  title="กรอกตัวเลข 0–9 เท่านั้น"
                   className={inputCls}
-                  value={form.date}
-                  onChange={(e) => setForm({ ...form, date: e.target.value })}
+                  placeholder="0"
+                  value={form.amount}
+                  onChange={(e) => setForm({ ...form, amount: e.target.value })}
                   required
                 />
               </label>
               <label className="block">
-                <span className={labelCls}><CoinIcon className="h-4 w-4 text-slate-400" /> จำนวนเงิน (บาท)</span>
+                <span className={labelCls}>ประเภทสินค้า</span>
+                <select
+                  className={inputCls}
+                  value={form.product_type}
+                  onChange={(e) => {
+                    const productType = e.target.value
+                    setForm({ ...form, product_type: productType, quantity: productType ? form.quantity : '' })
+                  }}
+                >
+                  <option value="">ไม่ระบุประเภทสินค้า</option>
+                  {Object.entries(incomeProductLabels).map(([value, label]) => (
+                    <option key={value} value={value}>{label}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="block">
+                <span className={labelCls}>จำนวน (ชิ้น)</span>
                 <input
                   type="number"
-                  step="0.01"
-                  inputMode="decimal"
-                  className={inputCls}
-                  placeholder="0.00"
-                  value={form.amount}
-                  onChange={(e) => setForm({ ...form, amount: e.target.value })}
-                  required
+                  inputMode="numeric"
+                  min={1}
+                  max={maxIncomeQuantity}
+                  step={1}
+                  className={`${inputCls} disabled:bg-slate-50`}
+                  value={form.quantity}
+                  onChange={(e) => setForm({ ...form, quantity: e.target.value })}
+                  disabled={!form.product_type}
+                  required={Boolean(form.product_type)}
                 />
               </label>
               <label className="block sm:col-span-2">
@@ -542,6 +598,11 @@ export default function IncomePage() {
                       {new Date(item.date).toLocaleDateString('th-TH')}
                     </span>
                     <p className="mt-1.5 truncate font-medium text-slate-800">{item.description || 'ไม่มีรายละเอียด'}</p>
+                    {item.product_type && item.quantity !== null && (
+                      <p className="mt-1 text-sm text-slate-600">
+                        {incomeProductLabels[item.product_type]} · {item.quantity.toLocaleString('th-TH')} ชิ้น
+                      </p>
+                    )}
                   </div>
                   <div className="shrink-0 text-right">
                     <span className="text-lg font-bold text-emerald-600">
